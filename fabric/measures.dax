@@ -1,0 +1,54 @@
+// One New measure per paragraph. Use the model table names in README.
+Gross Sales = SUM(gold_sales_order_lines[gross_sales])
+
+Net Sales = SUM(gold_sales_order_lines[net_sales])
+
+Discount USD = [Gross Sales] - [Net Sales]
+
+Discount Rate = IF([Gross Sales] > 0, DIVIDE([Discount USD], [Gross Sales]))
+
+COGS = SUM(gold_sales_order_lines[cogs])
+
+Gross Margin = [Net Sales] - [COGS]
+
+GM Rate = IF([Net Sales] > 0, DIVIDE([Gross Margin], [Net Sales]))
+
+Units Sold = SUM(gold_sales_order_lines[quantity])
+
+Average Price = IF([Units Sold] > 0, DIVIDE([Net Sales], [Units Sold]))
+
+Revenue Plan =
+IF(
+    NOT (ISFILTERED(gold_dim_customer) || ISFILTERED(gold_dim_product)
+        || ISFILTERED(gold_dim_channel) || ISFILTERED(gold_dim_date)
+        || ISFILTERED(gold_sales_order_lines)),
+    SUM(gold_budget_monthly[budget_revenue])
+)
+
+Revenue Variance = IF(NOT ISBLANK([Revenue Plan]), COALESCE([Net Sales],0) - [Revenue Plan])
+
+Variance Rate = IF([Revenue Plan]>0, DIVIDE([Revenue Variance], [Revenue Plan]))
+
+Prior Sales =
+VAR StartMonth = MIN(gold_month[period])
+VAR EndMonth = MAX(gold_month[period])
+VAR N = DATEDIFF(StartMonth,EndMonth,MONTH)+1
+VAR WindowMonths = FILTER(ALL(gold_month), gold_month[period] >= EDATE(StartMonth,-N) && gold_month[period] < StartMonth)
+RETURN IF(COUNTROWS(WindowMonths)=N && COUNTROWS(VALUES(gold_month[period]))=N, CALCULATE([Net Sales], WindowMonths))
+
+Sales Change = IF(NOT ISBLANK([Prior Sales]), [Net Sales] - [Prior Sales])
+
+Last Year Sales =
+VAR Shifted = SELECTCOLUMNS(VALUES(gold_month[period]),"Previous",EDATE(gold_month[period],-12))
+VAR PreviousMonths = FILTER(ALL(gold_month), gold_month[period] IN Shifted)
+RETURN IF(COUNTROWS(PreviousMonths)=COUNTROWS(Shifted),CALCULATE([Net Sales],PreviousMonths))
+
+YoY Change = IF(NOT ISBLANK([Last Year Sales]),[Net Sales]-[Last Year Sales])
+
+Unit Factor = (1 + SELECTEDVALUE(VolumePct[VolumePct],0)/100) * (1 + SELECTEDVALUE(GrowthPct[GrowthPct],0)/100)
+
+Scenario Sales =
+VAR NewRate = MAX(0,MIN(1,[Discount Rate] + SELECTEDVALUE(DiscountPts[DiscountPts],0)/100))
+RETURN [Gross Sales] * (1 + SELECTEDVALUE(PricePct[PricePct],0)/100) * [Unit Factor] * (1-NewRate)
+
+Scenario Margin = [Scenario Sales] - [COGS]*[Unit Factor]
